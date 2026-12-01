@@ -90,10 +90,3 @@ npm run build
 npm run lint
 npm run test:run
 ```
-
-## Resume-ready project bullets
-
-- Developed responsive React and TypeScript pages for HAL Offshore’s Contact Us and International Presence workflows using Vite, Tailwind CSS, and React Router.
-- Built a validated contact enquiry flow with required-field validation, honeypot bot protection, API error handling, and Resend email integration.
-- Implemented an interactive international office experience with responsive world-map visualizations, animated location markers, office details, and direct phone/email actions.
-- Added multilingual and RTL support for English, Hindi, and Arabic, along with route-specific SEO metadata and accessible navigation patterns.
