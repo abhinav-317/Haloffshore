@@ -68,7 +68,7 @@ function createMapDots() {
 }
 
 function DottedWorldMap() {
-  const dots = useMemo(createMapDots, [])
+  const dots = useMemo(() => createMapDots(), [])
   return (
     <svg className="contact-dotted-map" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {dots.map((dot) => <circle key={`${dot.x}-${dot.y}`} cx={dot.x} cy={dot.y} r="1.45" fill="#8dbbfa" opacity={dot.opacity} />)}
@@ -85,20 +85,6 @@ const SUBJECT_OPTIONS = [
   { value: "careers", label: "Careers" },
   { value: "other", label: "Other" },
 ] as const
-
-function buildMailto(form: { name: string; company: string; email: string; phone: string; subject: string; message: string }) {
-  const subjectLabel = SUBJECT_OPTIONS.find((option) => option.value === form.subject)?.label ?? form.subject
-  const body = [
-    `Name: ${form.name.trim()}`,
-    form.company.trim() ? `Company: ${form.company.trim()}` : null,
-    `Email: ${form.email.trim()}`,
-    form.phone.trim() ? `Phone: ${form.phone.trim()}` : null,
-    `Subject: ${subjectLabel}`,
-    "",
-    form.message.trim(),
-  ].filter((line) => line !== null).join("\n")
-  return `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`HAL enquiry: ${subjectLabel}`)}&body=${encodeURIComponent(body)}`
-}
 
 function ContactItem({ icon: Icon, label, children, accent = "blue" }: { icon: typeof MapPin; label: string; children: React.ReactNode; accent?: "blue" | "orange" }) {
   return (
@@ -126,7 +112,9 @@ export function ContactPage() {
   const seo = ROUTE_SEO["/contact"]
   const { language } = useLanguage()
   const [submitted, setSubmitted] = useState(false)
-  const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", subject: "", message: "" })
+  const [sending, setSending] = useState(false)
+  const [submitError, setSubmitError] = useState("")
+  const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", subject: "", message: "", website_url: "" })
   const [subjectError, setSubjectError] = useState(false)
   const dir = language === "ar" ? "rtl" : "ltr"
 
@@ -144,11 +132,81 @@ export function ContactPage() {
     })
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSubmitError("")
     if (!form.subject) { setSubjectError(true); return }
-    window.location.href = buildMailto(form)
-    setSubmitted(true)
+    if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
+      setSubmitError("Please complete your name, email, and message.")
+      return
+    }
+
+    setSending(true)
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(form),
+      })
+
+      const rawResponse = await response.text()
+
+      let responseData: Record<string, unknown> = {}
+
+      try {
+        const parsedResponse: unknown = rawResponse ? JSON.parse(rawResponse) : {}
+        responseData = parsedResponse && typeof parsedResponse === "object"
+          ? parsedResponse as Record<string, unknown>
+          : { value: parsedResponse }
+      } catch {
+        responseData = {
+          rawResponse,
+        }
+      }
+
+      console.log("Contact API Response:", {
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
+        data: responseData,
+      })
+
+      if (!response.ok) {
+        console.error("Contact API Error:", {
+          status: response.status,
+          statusText: response.statusText,
+          data: responseData,
+        })
+
+        const apiMessage = typeof responseData.message === "string" ? responseData.message : undefined
+        const apiError = typeof responseData.error === "string" ? responseData.error : undefined
+        throw new Error(apiMessage || apiError || `Server responded with ${response.status}: ${response.statusText}`)
+      }
+
+      console.log("Contact form submitted successfully:", responseData)
+
+      setForm({
+        name: "",
+        company: "",
+        email: "",
+        phone: "",
+        subject: "",
+        message: "",
+        website_url: "",
+      })
+      setSubmitted(true)
+    } catch (err) {
+      console.error("Contact Form Error:", err)
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while sending your message.",
+      )
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -195,15 +253,17 @@ export function ContactPage() {
                 <div className="contact-success"><ShieldCheck aria-hidden="true" /><h3>Message Sent!</h3><p>Thank you for reaching out. Our team will get back to you shortly.</p><button type="button" onClick={() => setSubmitted(false)}>Send Another Message</button></div>
               ) : (
                 <form className="contact-form" onSubmit={handleSubmit}>
+                  <div className="contact-honeypot" aria-hidden="true"><label htmlFor="contact-website-url">Website URL</label><input id="contact-website-url" name="website_url" tabIndex={-1} autoComplete="off" value={form.website_url} onChange={handleChange} /></div>
                   <div className="contact-form-grid">
-                    <div className="contact-field"><label htmlFor="contact-name">FULL NAME *</label><div className="contact-input-with-icon"><User aria-hidden="true" /><input id="contact-name" name="name" required value={form.name} onChange={handleChange} placeholder="John Smith" /></div></div>
-                    <div className="contact-field"><label htmlFor="contact-company">COMPANY</label><div className="contact-input-with-icon"><Building2 aria-hidden="true" /><input id="contact-company" name="company" value={form.company} onChange={handleChange} placeholder="Your Company" /></div></div>
-                    <div className="contact-field"><label htmlFor="contact-email">EMAIL *</label><div className="contact-input-with-icon"><Mail aria-hidden="true" /><input id="contact-email" name="email" type="email" required value={form.email} onChange={handleChange} placeholder="you@company.com" /></div></div>
-                    <div className="contact-field"><label htmlFor="contact-phone">PHONE</label><div className="contact-input-with-icon"><Phone aria-hidden="true" /><input id="contact-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={handleChange} placeholder="+91 XXXXX XXXXX" /></div></div>
+                    <div className="contact-field"><label htmlFor="contact-name">FULL NAME *</label><div className="contact-input-with-icon"><User aria-hidden="true" /><input id="contact-name" name="name" required maxLength={120} value={form.name} onChange={handleChange} placeholder="John Smith" /></div></div>
+                    <div className="contact-field"><label htmlFor="contact-company">COMPANY</label><div className="contact-input-with-icon"><Building2 aria-hidden="true" /><input id="contact-company" name="company" maxLength={160} value={form.company} onChange={handleChange} placeholder="Your Company" /></div></div>
+                    <div className="contact-field"><label htmlFor="contact-email">EMAIL *</label><div className="contact-input-with-icon"><Mail aria-hidden="true" /><input id="contact-email" name="email" type="email" required maxLength={254} value={form.email} onChange={handleChange} placeholder="you@company.com" /></div></div>
+                    <div className="contact-field"><label htmlFor="contact-phone">PHONE</label><div className="contact-input-with-icon"><Phone aria-hidden="true" /><input id="contact-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={50} value={form.phone} onChange={handleChange} placeholder="+91 XXXXX XXXXX" /></div></div>
                   </div>
                   <div className="contact-field"><label>SUBJECT *</label><Select value={form.subject || undefined} onValueChange={(value) => { setForm({ ...form, subject: value }); setSubjectError(false) }}><SelectTrigger aria-required="true" aria-invalid={subjectError} className={`contact-select ${subjectError ? "contact-select-error" : ""}`}><SelectValue placeholder="Select a subject" /></SelectTrigger><SelectContent position="popper" align="start" sideOffset={6} className="contact-select-content">{SUBJECT_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent></Select>{subjectError && <p className="contact-error">Please select a subject.</p>}</div>
-                  <div className="contact-field"><label htmlFor="contact-message">MESSAGE *</label><div className="contact-textarea-with-icon"><Pencil aria-hidden="true" /><textarea id="contact-message" name="message" required rows={5} value={form.message} onChange={handleChange} placeholder="Tell us about your project or inquiry..." /></div></div>
-                  <motion.button className="contact-submit" type="submit" whileHover={{ translateY: -1 }} whileTap={{ scale: .99 }}><Send aria-hidden="true" /> Send Message</motion.button>
+                  <div className="contact-field"><label htmlFor="contact-message">MESSAGE *</label><div className="contact-textarea-with-icon"><Pencil aria-hidden="true" /><textarea id="contact-message" name="message" required maxLength={5000} rows={5} value={form.message} onChange={handleChange} placeholder="Tell us about your project or inquiry..." /></div></div>
+                  {submitError && <p className="contact-error" role="alert">{submitError}</p>}
+                  <motion.button className="contact-submit" type="submit" disabled={sending} whileHover={{ translateY: -1 }} whileTap={{ scale: .99 }}><Send aria-hidden="true" /> {sending ? "Sending..." : "Send Message"}</motion.button>
                   <p className="contact-privacy"><ShieldCheck aria-hidden="true" /> Your information is safe with us. We respect your privacy.</p>
                 </form>
               )}
